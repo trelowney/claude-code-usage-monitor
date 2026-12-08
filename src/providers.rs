@@ -107,11 +107,6 @@ pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; 8] = [
         settings_description: "Collect Vibe usage from Mistral",
         native_menu_command_id: 67,
         default_enabled: false,
-        credentials: &[
-            CredentialSource::ToolEnvironment("MISTRAL_API_KEY"),
-            CredentialSource::SignInFile("$VIBE_HOME/.env or ~/.vibe/.env (Mistral Vibe)"),
-            CredentialSource::CredentialManager("Mistral Vibe login (ai.mistral.vibe)"),
-        ],
     },
 ];
 
