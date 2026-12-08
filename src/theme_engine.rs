@@ -21,6 +21,7 @@ use crate::providers::{ProviderId, ProviderSet, PROVIDER_DESCRIPTORS};
 pub const THEME_SCHEMA_VERSION: u32 = 1;
 pub const CLASSIC_THEME_ID: &str = "classic-usage-widget";
 pub const COMPACT_FLUENT_QUAD_THEME_ID: &str = "compact-fluent-quad";
+pub const STACKED_ROWS_THEME_ID: &str = "stacked-rows";
 pub const MINECRAFT_THEME_ID: &str = "theme-minecraft";
 
 const BUILTIN_THEME_SOURCES: &[(&str, &str)] = &[
@@ -31,6 +32,10 @@ const BUILTIN_THEME_SOURCES: &[(&str, &str)] = &[
     (
         COMPACT_FLUENT_QUAD_THEME_ID,
         include_str!(concat!(env!("OUT_DIR"), "/compact-fluent-quad.json")),
+    ),
+    (
+        STACKED_ROWS_THEME_ID,
+        include_str!(concat!(env!("OUT_DIR"), "/stacked-rows.json")),
     ),
 ];
 
@@ -305,6 +310,16 @@ pub enum SceneContent {
         segments_expression: Option<Expression>,
         #[serde(default = "default_segment_gap")]
         segment_gap: Expression,
+    },
+    /// A provider's logo from the brand marks the dashboard draws, tinted
+    /// with `color` and fitted, centred, into the object. Themes need no image
+    /// assets of their own to show a provider.
+    ProviderMark {
+        /// A provider key, as used by bindings: `claude`, `codex`, ...
+        #[serde(default = "default_provider_mark")]
+        provider: String,
+        #[serde(default = "default_text_paint")]
+        color: Paint,
     },
 }
 
@@ -995,13 +1010,6 @@ impl LayerBackground {
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum LayerBackgroundWire {
-    Current(LayerBackgroundCurrent),
-    Legacy(Paint),
-}
-
-#[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum LayerBackgroundCurrent {
     None,
@@ -1026,21 +1034,26 @@ impl<'de> Deserialize<'de> for LayerBackground {
     where
         D: serde::Deserializer<'de>,
     {
-        Ok(match LayerBackgroundWire::deserialize(deserializer)? {
-            LayerBackgroundWire::Current(LayerBackgroundCurrent::None) => Self::None,
-            LayerBackgroundWire::Current(LayerBackgroundCurrent::Colour { colour }) => {
-                Self::Colour { colour }
-            }
-            LayerBackgroundWire::Current(LayerBackgroundCurrent::Gradient {
-                start,
-                end,
-                angle,
-            }) => Self::Gradient { start, end, angle },
-            LayerBackgroundWire::Current(LayerBackgroundCurrent::Image { path, fit }) => {
-                Self::Image { path, fit }
-            }
-            LayerBackgroundWire::Legacy(paint) => Self::from_legacy_paint(paint),
-        })
+        use serde::de::Error as _;
+        // A background with a `type` is the current format, and its errors are
+        // reported. Only an untyped paint is the legacy format; trying it after
+        // a failed typed background would hide the error behind a default paint.
+        let value = serde_json::Value::deserialize(deserializer)?;
+        if value.get("type").is_none() {
+            return serde_json::from_value(value)
+                .map(Self::from_legacy_paint)
+                .map_err(D::Error::custom);
+        }
+        Ok(
+            match serde_json::from_value(value).map_err(D::Error::custom)? {
+                LayerBackgroundCurrent::None => Self::None,
+                LayerBackgroundCurrent::Colour { colour } => Self::Colour { colour },
+                LayerBackgroundCurrent::Gradient { start, end, angle } => {
+                    Self::Gradient { start, end, angle }
+                }
+                LayerBackgroundCurrent::Image { path, fit } => Self::Image { path, fit },
+            },
+        )
     }
 }
 
@@ -1242,8 +1255,15 @@ pub struct Stroke {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Paint {
+    /// The colour in both appearances, or only in dark mode when
+    /// `light_color` is set.
     #[serde(default = "default_paint_color")]
     pub color: String,
+    /// An optional replacement used while Windows is in light mode, so one
+    /// object can serve both appearances instead of a pair of layers gated on
+    /// `system.dark`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_color: Option<String>,
     #[serde(default = "default_opacity")]
     pub opacity: Expression,
 }
@@ -1252,6 +1272,7 @@ impl Default for Paint {
     fn default() -> Self {
         Self {
             color: "#00000000".to_string(),
+            light_color: None,
             opacity: Expression::from(1.0),
         }
     }
@@ -2485,6 +2506,15 @@ impl ThemeDocument {
             };
             let context = DataContext::from_usage(None, &canvas);
             validate_scene_object(&mut errors, &context, root);
+            for (field, expression) in [
+                ("offset_x_expression", &root.placement.offset_x_expression),
+                ("offset_y_expression", &root.placement.offset_y_expression),
+            ] {
+                if let Some(expression) = expression {
+                    let label = format!("{}.placement.{field}", root.name);
+                    validate_expression(&mut errors, &context, &label, expression);
+                }
+            }
             validate_scene_mouse_events(&mut errors, &context, self, surface_index, root);
 
             let mut ids = std::collections::HashSet::new();
@@ -2780,6 +2810,20 @@ fn validate_scene_object(errors: &mut Vec<String>, context: &DataContext, object
                 track,
             );
         }
+        SceneContent::ProviderMark { provider, color } => {
+            if crate::providers::ProviderId::from_key(provider).is_none() {
+                errors.push(format!(
+                    "{}.provider: '{provider}' is not a provider key",
+                    object.name
+                ));
+            }
+            validate_paint(
+                errors,
+                &object_context,
+                &format!("{}.color", object.name),
+                color,
+            );
+        }
     }
 }
 
@@ -2800,6 +2844,13 @@ fn validate_paint(errors: &mut Vec<String>, context: &DataContext, label: &str, 
             "{label}: '{}' is not #RRGGBB or #AARRGGBB",
             paint.color
         ));
+    }
+    if let Some(light) = &paint.light_color {
+        if parse_color(light).is_none() {
+            errors.push(format!(
+                "{label}.light_color: '{light}' is not #RRGGBB or #AARRGGBB"
+            ));
+        }
     }
     validate_expression(errors, context, &format!("{label}.opacity"), &paint.opacity);
 }
@@ -2876,11 +2927,25 @@ impl Paint {
     pub fn new(color: &str) -> Self {
         Self {
             color: color.to_string(),
+            light_color: None,
             opacity: 1.0.into(),
         }
     }
+
+    /// The colour string for an appearance: the light-mode colour when one is
+    /// set and Windows is light, otherwise the shared colour.
+    pub fn color_for(&self, dark: bool) -> &str {
+        match &self.light_color {
+            Some(light) if !dark => light,
+            _ => &self.color,
+        }
+    }
+
     pub fn resolve(&self, context: &DataContext) -> Rgba {
-        let mut rgba = parse_color(&self.color).unwrap_or(Rgba {
+        // Contexts without the system binding (tests, previews) count as dark,
+        // which keeps the shared colour.
+        let dark = context.get("system.dark").is_none_or(|dark| dark != 0.0);
+        let mut rgba = parse_color(self.color_for(dark)).unwrap_or(Rgba {
             r: 255,
             g: 0,
             b: 255,
@@ -2956,6 +3021,9 @@ fn default_accent_paint() -> Paint {
 }
 fn default_track_paint() -> Paint {
     Paint::new("#FFFFFF24")
+}
+fn default_provider_mark() -> String {
+    "claude".into()
 }
 fn default_text_paint() -> Paint {
     Paint::new("#FFFFFFFF")

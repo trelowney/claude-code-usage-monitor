@@ -4,6 +4,35 @@ Notable changes to Claude Code Usage Monitor are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with
 changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
+## [2.27.0-trelowney.1] - 2026-12-08
+
+Ports selected upstream changes from 2.23.1 to 2.27.0. Left out on purpose:
+tray-icon identity changes (this fork has no tray icons), Chocolatey and
+WinGet packaging, upstream's drag fixes for its free-floating engine (this
+fork has its own drag), and upstream's contributor, CI and agent tooling.
+
+### Added
+
+- Mistral Vibe usage: sign in with the `vibe` CLI and enable Mistral in **Providers** (upstream 2.27.0).
+- Theme colours can carry a separate light-mode colour (`light_color`), with a dark/light toggle beside each colour in Theme Studio (upstream 2.26.0).
+- The Stacked Rows built-in theme and a provider logo layer type (upstream 2.26.0). In this fork it docks to the taskbar's left edge like Classic, has no tray icons, turns its bars red at 80%, and its hover flyouts follow the widget when you drag it.
+
+### Changed
+
+- Classic is drawn from single layers with light-mode colours instead of separate dark and light layers (upstream 2.26.0), regenerated with this fork's left dock, no tray icons and red (>=80%) segments; it renders exactly as before.
+- Classic stacks Claude's weekly and Fable meters when the account has no session quota (upstream 2.24.2).
+- Dependency updates: ureq 3.5.2, zip 9.8.2, lucide-icons 1.78.0, and url and cookie for RUSTSEC-2026-0592 and RUSTSEC-2026-0594 (upstream 2.23.2 to 2.27.0).
+
+### Fixed
+
+- Show Antigravity's Gemini usage again after Antigravity merged its Gemini models into one quota, and keep Antigravity signed in when only its CLI or the "Antigravity IDE" folder is installed (upstream 2.26.0).
+- Leave an already hosted taskbar widget in place on routine redraws, so a pointer hidden while typing no longer reappears (upstream 2.24.1).
+- Never delete the only copy of the installed exe when an update cannot finish (upstream 2.27.0); the fork's update source, version tags and checks are unchanged.
+- Quote the Start with Windows command and upgrade an existing unquoted entry for this exe (upstream 2.25.0).
+- Avoid a context-menu hang and show check marks for layer toggles (upstream 2.23.1).
+- Keep at least one Claude Code and Codex account (upstream 2.27.0).
+- Report invalid layer backgrounds and surface offset expressions when a theme loads, and enforce what several native calls relied on (upstream 2.26.0).
+
 ## [2.23.0-trelowney.1] - 2026-11-03
 
 Ports upstream changes from 2.19.5 to 2.23.0, apart from their Windows VM test

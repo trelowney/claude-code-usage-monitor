@@ -286,6 +286,7 @@ mod codex;
 mod copilot;
 mod cursor;
 mod grok;
+mod mistral;
 mod opencode;
 mod retry_after;
 mod windows_credentials;
@@ -298,7 +299,7 @@ struct ProviderPoller {
     credential_watch: fn(bool) -> CredentialWatchSnapshot,
 }
 
-const PROVIDER_POLLERS: [ProviderPoller; 7] = [
+const PROVIDER_POLLERS: [ProviderPoller; 8] = [
     ProviderPoller {
         id: ProviderId::Claude,
         poll: claude::poll_claude_code,
@@ -333,6 +334,11 @@ const PROVIDER_POLLERS: [ProviderPoller; 7] = [
         id: ProviderId::Copilot,
         poll: copilot::poll_copilot,
         credential_watch: copilot::credential_watch_snapshot,
+    },
+    ProviderPoller {
+        id: ProviderId::Mistral,
+        poll: mistral::poll_mistral,
+        credential_watch: mistral::credential_watch_snapshot,
     },
 ];
 
@@ -577,6 +583,23 @@ pub fn is_past_reset(data: &UsageData) -> bool {
 
 pub fn app_is_past_reset(data: &AppUsageData) -> bool {
     data.all_usage().any(is_past_reset)
+}
+
+/// Parses a saved response body for `provider` with that provider's own
+/// parser. A new provider does not compile here until it has one; see the
+/// provider contract test in `tests`.
+#[cfg(test)]
+fn usage_from_fixture(provider: ProviderId, body: &str) -> Option<UsageData> {
+    match provider {
+        ProviderId::Claude => claude::usage_from_fixture(body),
+        ProviderId::Codex => codex::usage_from_fixture(body),
+        ProviderId::Antigravity => antigravity::usage_from_fixture(body),
+        ProviderId::OpenCode => opencode::usage_from_fixture(body),
+        ProviderId::Cursor => cursor::usage_from_fixture(body),
+        ProviderId::Grok => grok::usage_from_fixture(body),
+        ProviderId::Copilot => copilot::usage_from_fixture(body),
+        ProviderId::Mistral => mistral::usage_from_fixture(body),
+    }
 }
 
 #[cfg(test)]

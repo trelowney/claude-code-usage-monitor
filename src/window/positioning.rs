@@ -151,6 +151,10 @@ pub(super) fn render_custom_window(
 
     let width = rendered.width as i32;
     let height = rendered.height as i32;
+    // SAFETY: the DCs and bitmap are created here and released on every path; `info`
+    // and the POINT/SIZE/BLENDFUNCTION are live locals. The pixel slice covers
+    // `width * height` u32s, the size of the 32bpp DIB CreateDIBSection allocated at
+    // `bits` (checked non-null), and is last used before the bitmap is deleted.
     unsafe {
         // Keep the DWM surface alive across frames. Desktop rendering uses a
         // separate DirectComposition window, so no layered-style reset is
@@ -182,7 +186,10 @@ pub(super) fn render_custom_window(
             return;
         }
         let old = SelectObject(memory_dc, bitmap.into());
-        let window_pixels = std::slice::from_raw_parts_mut(bits as *mut u32, rendered.pixels.len());
+        let window_pixels = std::slice::from_raw_parts_mut(
+            bits as *mut u32,
+            rendered.width as usize * rendered.height as usize,
+        );
         for (target, source) in window_pixels.iter_mut().zip(&rendered.pixels) {
             // Windows normally lets mouse input pass through zero-alpha pixels in
             // layered windows. A nearly transparent pixel keeps the full surface
@@ -225,6 +232,32 @@ pub(super) fn render_custom_window(
         let _ = DeleteDC(memory_dc);
         ReleaseDC(None, screen_dc);
     }
+}
+
+/// True when a hosted child is already the top sibling at exactly this
+/// rectangle (origin in `parent` client coordinates).
+pub(super) unsafe fn hosted_child_is_placed(
+    hwnd: HWND,
+    parent: HWND,
+    origin: POINT,
+    width: i32,
+    height: i32,
+) -> bool {
+    if GetTopWindow(Some(parent)).ok() != Some(hwnd) {
+        return false;
+    }
+    let Some(rect) = native_interop::get_window_rect_safe(hwnd) else {
+        return false;
+    };
+    let mut current = [POINT {
+        x: rect.left,
+        y: rect.top,
+    }];
+    MapWindowPoints(None, Some(parent), &mut current);
+    current[0].x == origin.x
+        && current[0].y == origin.y
+        && rect.right - rect.left == width
+        && rect.bottom - rect.top == height
 }
 
 pub(super) fn position_custom_theme(hwnd: HWND, theme: &ThemeDocument, scale: f64) -> bool {
@@ -308,15 +341,19 @@ pub(super) fn position_custom_theme_internal(
                 record_primary_taskbar(hwnd, taskbar.hwnd);
                 let mut point = [POINT { x, y }];
                 MapWindowPoints(None, Some(taskbar.hwnd), &mut point);
-                let _ = SetWindowPos(
-                    hwnd,
-                    Some(HWND_TOP),
-                    point[0].x,
-                    point[0].y,
-                    width,
-                    height,
-                    SWP_NOACTIVATE,
-                );
+                // Routine renders land on the same rectangle; only touch the
+                // window when its place or z-order actually has to change.
+                if !hosted_child_is_placed(hwnd, taskbar.hwnd, point[0], width, height) {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        Some(HWND_TOP),
+                        point[0].x,
+                        point[0].y,
+                        width,
+                        height,
+                        SWP_NOACTIVATE,
+                    );
+                }
             }
             SurfaceNest::Desktop => {
                 if let Some(desktop) = native_interop::find_desktop_host() {

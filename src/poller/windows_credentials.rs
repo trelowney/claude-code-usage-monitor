@@ -42,6 +42,9 @@ pub(super) struct StoredCredential {
     pub target: String,
     /// FILETIME of the last write, so callers can prefer the newest login.
     pub last_written: u64,
+    /// Tools that keep several secrets under one target name, such as Python
+    /// `keyring`, tell them apart by user name.
+    pub user_name: Option<String>,
     pub secret: String,
 }
 
@@ -73,6 +76,10 @@ pub(super) fn enumerate_generic(prefix: &str) -> Vec<StoredCredential> {
     }
 
     let mut found = Vec::new();
+    // SAFETY: CredEnumerateW succeeded, so `credentials` points to `count` credential
+    // pointers in one buffer that stays valid until the single CredFree at the end. Target
+    // and user names are NUL-terminated or null, and blobs match their sizes; owned copies
+    // are made first.
     unsafe {
         for &credential in std::slice::from_raw_parts(credentials, count as usize) {
             let Some(credential) = credential.as_ref() else {
@@ -90,6 +97,7 @@ pub(super) fn enumerate_generic(prefix: &str) -> Vec<StoredCredential> {
             found.push(StoredCredential {
                 target,
                 last_written: credential.last_written,
+                user_name: wide_ptr_to_string(credential.user_name),
                 secret,
             });
         }

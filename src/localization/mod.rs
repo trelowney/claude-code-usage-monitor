@@ -65,6 +65,16 @@ impl LanguageId {
             .unwrap_or(english)
     }
 
+    /// Whether this language's catalogue has an entry for `english`, rather
+    /// than falling back to the English key.
+    #[cfg(test)]
+    pub fn has_translation(self, english: &str) -> bool {
+        self.locale()
+            .translations
+            .binary_search_by(|(key, _)| (*key).cmp(english))
+            .is_ok()
+    }
+
     pub fn update_via_winget_label(self) -> &'static str {
         self.locale().update_via_winget_label
     }
@@ -99,6 +109,10 @@ impl LanguageId {
             ProviderId::Copilot => (
                 strings.copilot_token_expired_title,
                 strings.copilot_token_expired_body,
+            ),
+            ProviderId::Mistral => (
+                strings.mistral_token_expired_title,
+                strings.mistral_token_expired_body,
             ),
         }
     }
@@ -149,6 +163,7 @@ pub struct Strings {
     pub cursor_model: &'static str,
     pub grok_model: &'static str,
     pub copilot_model: &'static str,
+    pub mistral_model: &'static str,
     pub settings: &'static str,
     pub start_with_windows: &'static str,
     pub language: &'static str,
@@ -191,6 +206,8 @@ pub struct Strings {
     pub grok_token_expired_body: &'static str,
     pub copilot_token_expired_title: &'static str,
     pub copilot_token_expired_body: &'static str,
+    pub mistral_token_expired_title: &'static str,
+    pub mistral_token_expired_body: &'static str,
     pub codex_window_title: &'static str,
     pub antigravity_window_title: &'static str,
     pub opencode_window_title: &'static str,
@@ -205,6 +222,7 @@ pub struct Strings {
     pub weekly_high_usage_body: &'static str,
     pub grok_window_title: &'static str,
     pub copilot_window_title: &'static str,
+    pub mistral_window_title: &'static str,
 }
 
 pub fn resolve_language(language_override: Option<LanguageId>) -> LanguageId {
