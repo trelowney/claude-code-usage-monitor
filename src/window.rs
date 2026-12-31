@@ -2541,7 +2541,14 @@ pub fn run() {
                 show_antigravity_external: settings.antigravity_external_enabled(),
                 crossfade_opacity: 1.0,
                 accounts: settings.accounts.clone(),
-                data: None,
+                data: app_settings::load_usage_cache().and_then(|cache| {
+                    startup_usage(
+                        cache,
+                        settings.enabled_providers(),
+                        &settings.accounts,
+                        now_unix_secs(),
+                    )
+                }),
                 poll_interval_ms: settings.poll_interval_ms,
                 retry_count: 0,
                 force_notify_auth_error: false,
@@ -2870,6 +2877,48 @@ fn run_poll_worker(
     }
 }
 
+/// Cached readings older than the shortest window say nothing useful.
+const STARTUP_USAGE_MAX_AGE_SECS: u64 = 5 * 60 * 60;
+
+/// The readings to start from after a restart or an update, marked stale.
+/// Without them a single rate-limited first poll leaves a provider with only
+/// an error mark until the service accepts requests again. Errors are dropped,
+/// so a restart always retries a rejected login.
+fn startup_usage(
+    cache: app_settings::UsageCache,
+    enabled: ProviderSet,
+    accounts: &crate::accounts::AccountSettings,
+    now_unix: u64,
+) -> Option<AppUsageData> {
+    let age = now_unix.checked_sub(cache.updated_unix)?;
+    if age > STARTUP_USAGE_MAX_AGE_SECS {
+        return None;
+    }
+    let mut data: AppUsageData = cache
+        .data
+        .iter()
+        .filter(|(provider, _)| enabled.contains(*provider))
+        .map(|(provider, usage)| {
+            let mut usage = usage.clone();
+            usage.mark_stale();
+            (provider, usage)
+        })
+        .collect();
+    data.accounts = cache
+        .data
+        .accounts
+        .into_iter()
+        .filter(|account| enabled.contains(account.provider))
+        .filter_map(|mut account| {
+            account.usage.as_mut()?.mark_stale();
+            account.error = None;
+            Some(account)
+        })
+        .collect();
+    data.select_accounts(accounts);
+    (!data.is_empty()).then_some(data)
+}
+
 const RESET_NOTIFY_THRESHOLD: f64 = 50.0;
 const RESET_LOW_WATERMARK: f64 = 20.0;
 const HIGH_USAGE_NOTIFY_THRESHOLD: f64 = 80.0;
@@ -2914,6 +2963,17 @@ fn collect_usage_notifications(
                 strings.session_reset_title.to_string(),
                 strings.session_reset_body.replace("{model}", model_name),
             ));
+        }
+        // Codex on a free plan reports a 30-day window in this slot, which the
+        // "weekly limit" wording would misname.
+        if current_usage.weekly_label.as_deref() == Some("30d") {
+            if window_just_crossed_high_usage(&previous_usage.session, &current_usage.session) {
+                out.push((
+                    strings.session_high_usage_title.to_string(),
+                    strings.session_high_usage_body.replace("{model}", model_name),
+                ));
+            }
+            continue;
         }
         if window_just_reset(&previous_usage.weekly, &current_usage.weekly) {
             out.push((
@@ -3088,10 +3148,12 @@ fn do_poll_once(hwnd: HWND) {
                     }
                 }
 
+                // Compare with the reading from before this poll: partial
+                // results have already replaced `s.data` with the new one.
                 collect_usage_notifications(
                     &mut reset_notifications,
                     s.language,
-                    s.data.as_ref(),
+                    previous.as_ref(),
                     &data,
                 );
 
@@ -3501,6 +3563,154 @@ mod window_context_menu;
 use window_context_menu::*;
 mod update_prompt;
 use update_prompt::{remember_choice, should_prompt, show_update_prompt, UpdateChoice};
+
+#[cfg(test)]
+mod startup_usage_tests {
+    use super::*;
+    use crate::models::{AccountUsage, UsageData, UsageSection};
+
+    fn usage(session: f64, weekly: f64) -> UsageData {
+        let section = |percentage| UsageSection {
+            available: true,
+            percentage,
+            resets_at: None,
+        };
+        UsageData {
+            session: section(session),
+            weekly: section(weekly),
+            ..Default::default()
+        }
+    }
+
+    fn settings() -> crate::accounts::AccountSettings {
+        crate::accounts::AccountSettings::default()
+    }
+
+    fn account(
+        usage: Option<UsageData>,
+        error: Option<poller::PollError>,
+    ) -> AccountUsage {
+        AccountUsage {
+            provider: ProviderId::Claude,
+            profile: settings()
+                .get(ProviderId::Claude)
+                .and_then(|accounts| accounts.selected())
+                .expect("a default Claude profile")
+                .clone(),
+            source_signature: "signature".into(),
+            source_path: None,
+            usage,
+            error,
+            selected: true,
+        }
+    }
+
+    fn cache(updated_unix: u64, accounts: Vec<AccountUsage>) -> app_settings::UsageCache {
+        let mut data = AppUsageData::default();
+        data.accounts = accounts;
+        data.select_accounts(&settings());
+        app_settings::UsageCache {
+            updated_unix,
+            poll_ok: true,
+            data,
+        }
+    }
+
+    fn claude() -> ProviderSet {
+        ProviderSet::from_enabled([ProviderId::Claude])
+    }
+
+    #[test]
+    fn a_rate_limited_first_poll_after_a_restart_keeps_the_last_reading() {
+        let started = startup_usage(
+            cache(1_000, vec![account(Some(usage(24.0, 31.0)), None)]),
+            claude(),
+            &settings(),
+            1_060,
+        )
+        .expect("a recent reading is reused");
+        assert!(started.get(ProviderId::Claude).unwrap().stale);
+        assert_eq!(poll_display_state(false, 0, false, Some(&started)), (true, false));
+
+        let mut rejected = AppUsageData::default();
+        rejected.accounts = vec![account(None, Some(poller::PollError::HttpStatus(429)))];
+        // The same path the running widget takes for each finished provider.
+        let shown = poller::merge_poll_progress(rejected, &started, &settings());
+        let reading = shown.get(ProviderId::Claude).expect("reading survives the 429");
+        assert_eq!((reading.session.percentage, reading.weekly.percentage), (24.0, 31.0));
+        assert!(reading.stale);
+        assert_eq!(poll_display_state(true, 0, false, Some(&shown)), (true, false));
+    }
+
+    #[test]
+    fn a_restart_retries_a_rejected_login_and_ignores_unusable_caches() {
+        let rejected = poller::PollError::AuthRequired;
+        let started = startup_usage(
+            cache(1_000, vec![account(Some(usage(24.0, 31.0)), Some(rejected))]),
+            claude(),
+            &settings(),
+            1_060,
+        )
+        .unwrap();
+        assert!(started.accounts.iter().all(|account| account.error.is_none()));
+
+        let reading = || vec![account(Some(usage(24.0, 31.0)), None)];
+        let too_old = 1_000 + STARTUP_USAGE_MAX_AGE_SECS + 1;
+        assert!(startup_usage(cache(1_000, reading()), claude(), &settings(), too_old).is_none());
+        // A cache from the future means the clock moved; do not trust it.
+        assert!(startup_usage(cache(1_000, reading()), claude(), &settings(), 999).is_none());
+        let codex = ProviderSet::from_enabled([ProviderId::Codex]);
+        assert!(startup_usage(cache(1_000, reading()), codex, &settings(), 1_060).is_none());
+        let failed = vec![account(None, Some(poller::PollError::HttpStatus(429)))];
+        assert!(startup_usage(cache(1_000, failed), claude(), &settings(), 1_060).is_none());
+    }
+
+    #[test]
+    fn notifications_survive_partial_results_replacing_the_shown_reading() {
+        let mut before = AppUsageData::default();
+        before.accounts = vec![account(Some(usage(79.0, 60.0)), None)];
+        before.select_accounts(&settings());
+        let mut fresh = AppUsageData::default();
+        fresh.accounts = vec![account(Some(usage(85.0, 1.0)), None)];
+
+        // Partial results reach the widget first, so the shown reading already
+        // equals the final one and cannot be what notifications compare with.
+        let shown = poller::merge_poll_progress(fresh, &before, &settings());
+        let mut out = Vec::new();
+        collect_usage_notifications(&mut out, LanguageId::English, Some(&shown), &shown);
+        assert!(out.is_empty());
+        collect_usage_notifications(&mut out, LanguageId::English, Some(&before), &shown);
+        let strings = LanguageId::English.strings();
+        let titles: Vec<&str> = out.iter().map(|(title, _)| title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [strings.weekly_reset_title, strings.session_high_usage_title]
+        );
+    }
+
+    #[test]
+    fn a_monthly_codex_window_is_not_announced_as_weekly() {
+        let reading = |percentage| {
+            let mut usage = usage(0.0, percentage);
+            usage.weekly_label = Some("30d".into());
+            AppUsageData::from_iter([(ProviderId::Codex, usage)])
+        };
+        let mut out = Vec::new();
+        collect_usage_notifications(
+            &mut out,
+            LanguageId::English,
+            Some(&reading(70.0)),
+            &reading(90.0),
+        );
+        collect_usage_notifications(
+            &mut out,
+            LanguageId::English,
+            Some(&reading(90.0)),
+            &reading(0.0),
+        );
+        assert!(out.is_empty(), "{out:?}");
+    }
+}
 
 #[cfg(test)]
 mod companion_surface_tests {

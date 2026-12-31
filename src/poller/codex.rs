@@ -82,6 +82,10 @@ pub(super) struct CodexRateLimitWindow {
 /// five-hour window, so anything from a day up is unambiguously weekly.
 const WEEKLY_WINDOW_THRESHOLD_SECONDS: i64 = 86_400;
 
+/// Free plans report a single 30-day window (2592000) in the same slot. From
+/// four weeks up the allowance is monthly and must not be labelled "7d".
+const MONTHLY_WINDOW_THRESHOLD_SECONDS: i64 = 28 * 86_400;
+
 pub(super) fn poll_codex() -> Result<UsageData, PollError> {
     let path = codex_auth_path().ok_or(PollError::NoCredentials)?;
     poll_account(&path)
@@ -195,6 +199,7 @@ fn codex_usage_from_response_at(
     // allowance in `primary_window` with `secondary_window` empty while the
     // five-hour window is switched off, so trusting the slot order puts a
     // weekly figure in the session bar.
+    let mut monthly_window = None;
     if let Some(details) = details {
         for (window, default_is_weekly) in [
             (details.primary_window.flatten(), false),
@@ -204,7 +209,9 @@ fn codex_usage_from_response_at(
         .filter_map(|(window, default_is_weekly)| window.map(|window| (window, default_is_weekly)))
         {
             let section = codex_section_from_window(&window);
-            if window_is_weekly(&window).unwrap_or(default_is_weekly) {
+            if window_is_monthly(&window) {
+                monthly_window = Some(section);
+            } else if window_is_weekly(&window).unwrap_or(default_is_weekly) {
                 data.weekly = section;
             } else {
                 data.session = section;
@@ -212,7 +219,9 @@ fn codex_usage_from_response_at(
         }
     }
 
-    if let Some(monthly) = monthly {
+    // The plan's own monthly window takes the long-window row ahead of an
+    // individual spend limit, which still fills the monthly binding.
+    for monthly in monthly_window.into_iter().chain(monthly) {
         if !data.weekly.available {
             data.weekly = monthly.clone();
             data.weekly_label = Some("30d".to_string());
@@ -312,6 +321,12 @@ fn codex_credits(
 
 /// Returns no classification when the API omits the duration. The caller then
 /// preserves the legacy slot mapping: primary is session, secondary is weekly.
+fn window_is_monthly(window: &CodexRateLimitWindow) -> bool {
+    window
+        .limit_window_seconds
+        .is_some_and(|seconds| seconds >= MONTHLY_WINDOW_THRESHOLD_SECONDS)
+}
+
 fn window_is_weekly(window: &CodexRateLimitWindow) -> Option<bool> {
     window
         .limit_window_seconds
@@ -659,6 +674,49 @@ mod tests {
         assert!(data.session.resets_at.is_none());
         assert!(data.weekly.available);
         assert!(!data.session.available);
+    }
+
+    #[test]
+    fn a_free_plan_30_day_window_is_monthly_not_weekly() {
+        // The shape a free plan reported on 2026-12-31.
+        let data = usage_from_json(
+            r#"{
+                "plan_type": "free",
+                "rate_limit": {
+                    "limit_reached": false,
+                    "primary_window": {
+                        "used_percent": 3,
+                        "limit_window_seconds": 2592000,
+                        "reset_after_seconds": 59088,
+                        "reset_at": 1798747881
+                    },
+                    "secondary_window": null
+                },
+                "spend_control": {"reached": false, "individual_limit": null}
+            }"#,
+        );
+        assert!(!data.session.available);
+        assert!(data.weekly.available);
+        assert_eq!(data.weekly.percentage, 3.0);
+        assert_eq!(data.weekly_label.as_deref(), Some("30d"));
+        assert_eq!(data.monthly.as_ref(), Some(&data.weekly));
+    }
+
+    #[test]
+    fn a_monthly_window_never_displaces_a_weekly_one() {
+        for (first, second) in [(604800, 2592000), (2592000, 604800)] {
+            let data = usage_from_json(&format!(
+                r#"{{"rate_limit": {{
+                    "primary_window": {{"used_percent": {}, "limit_window_seconds": {first}, "reset_at": 1787198224}},
+                    "secondary_window": {{"used_percent": {}, "limit_window_seconds": {second}, "reset_at": 1787198224}}
+                }}}}"#,
+                first / 86400,
+                second / 86400,
+            ));
+            assert_eq!(data.weekly.percentage, 7.0);
+            assert_eq!(data.weekly_label, None);
+            assert_eq!(data.monthly.unwrap().percentage, 30.0);
+        }
     }
 
     #[test]

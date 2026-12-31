@@ -4,6 +4,14 @@ Notable changes to Claude Code Usage Monitor are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with
 changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
+## [2.27.1-trelowney.2] - 2026-12-31
+
+### Fixed
+
+- After a restart or an update, show the last known usage (up to 5 hours old) until the first refresh succeeds, instead of an error mark whenever the service rate-limits that refresh.
+- The reset and 80% notifications appear again. Partial results replaced the previous reading before the two were compared, so nothing ever counted as a change.
+- Codex on a free plan reports one 30-day limit. It was shown as "7d"; it is now "30d", or "7/30d" where the row is shared with another provider. No "weekly limit" notifications are sent for it.
+
 ## [2.27.1-trelowney.1] - 2026-12-31
 
 Ports upstream 2.27.1 and the changes on upstream's `main` up to 2026-12-18.

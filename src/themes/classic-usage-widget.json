@@ -83,7 +83,7 @@
         {
           "id": "weekly-label",
           "name": "7-day label",
-          "render": "!providers.opencode.enabled && !((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available) && providers.count == 1) && !(providers.openrouter.enabled && providers.count == 1)",
+          "render": "(!providers.opencode.enabled && !((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available) && providers.count == 1) && !(providers.openrouter.enabled && providers.count == 1)) && !(providers.codex.enabled && codex.weekly.label == \"30d\")",
           "x": "13",
           "y": "28 - 12 * (providers.count == 1 && ((providers.claude.enabled && claude.weekly.available && !claude.session.available) || (providers.codex.enabled && codex.available && !codex.five_hour.available)))",
           "width": "18",
@@ -91,6 +91,29 @@
           "content": {
             "type": "text",
             "template": "{i18n.weekly_window}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#888888FF",
+              "light_color": "#404040FF"
+            }
+          }
+        },
+        {
+          "id": "codex-monthly-label",
+          "name": "Codex 30-day label",
+          "render": "(providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count == 1",
+          "x": "8",
+          "y": "28 - 12 * (providers.count == 1 && ((providers.claude.enabled && claude.weekly.available && !claude.session.available) || (providers.codex.enabled && codex.available && !codex.five_hour.available)))",
+          "width": "30",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{codex.weekly.label}",
             "font_family": "Segoe UI",
             "font_size": "12",
             "weight": "medium",
@@ -314,7 +337,7 @@
         {
           "id": "opencode-long-label",
           "name": "OpenCode 7-day or 30-day label",
-          "render": "providers.opencode.enabled",
+          "render": "providers.opencode.enabled || ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)",
           "x": "8",
           "y": "28",
           "width": "30",
