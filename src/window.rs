@@ -2882,8 +2882,10 @@ const STARTUP_USAGE_MAX_AGE_SECS: u64 = 5 * 60 * 60;
 
 /// The readings to start from after a restart or an update, marked stale.
 /// Without them a single rate-limited first poll leaves a provider with only
-/// an error mark until the service accepts requests again. Errors are dropped,
-/// so a restart always retries a rejected login.
+/// an error mark until the service accepts requests again. Any other failure
+/// still replaces them with the error mark. Errors are dropped, so a restart
+/// always retries a rejected login. Providers without account tracking do not
+/// report why they failed, so they start empty.
 fn startup_usage(
     cache: app_settings::UsageCache,
     enabled: ProviderSet,
@@ -2894,16 +2896,7 @@ fn startup_usage(
     if age > STARTUP_USAGE_MAX_AGE_SECS {
         return None;
     }
-    let mut data: AppUsageData = cache
-        .data
-        .iter()
-        .filter(|(provider, _)| enabled.contains(*provider))
-        .map(|(provider, usage)| {
-            let mut usage = usage.clone();
-            usage.mark_stale();
-            (provider, usage)
-        })
-        .collect();
+    let mut data = AppUsageData::default();
     data.accounts = cache
         .data
         .accounts
@@ -3640,6 +3633,49 @@ mod startup_usage_tests {
         assert_eq!((reading.session.percentage, reading.weekly.percentage), (24.0, 31.0));
         assert!(reading.stale);
         assert_eq!(poll_display_state(true, 0, false, Some(&shown)), (true, false));
+    }
+
+    #[test]
+    fn any_other_first_failure_after_a_restart_shows_the_error_mark() {
+        let started = startup_usage(
+            cache(1_000, vec![account(Some(usage(24.0, 31.0)), None)]),
+            claude(),
+            &settings(),
+            1_060,
+        )
+        .unwrap();
+        for error in [
+            poller::PollError::NetworkError,
+            poller::PollError::RequestFailed,
+            poller::PollError::UnexpectedResponse,
+            poller::PollError::HttpStatus(500),
+            poller::PollError::HttpStatus(503),
+            poller::PollError::HttpStatus(401),
+            poller::PollError::AuthRequired,
+            poller::PollError::TokenExpired,
+            poller::PollError::NoCredentials,
+        ] {
+            let mut failed = AppUsageData::default();
+            failed.accounts = vec![account(None, Some(error))];
+            let shown = poller::merge_poll_progress(failed, &started, &settings());
+            assert!(shown.get(ProviderId::Claude).is_none(), "{error:?}");
+            assert_eq!(
+                poll_display_state(true, 0, false, Some(&shown)),
+                (false, true),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn providers_without_accounts_start_empty() {
+        let cache = app_settings::UsageCache {
+            updated_unix: 1_000,
+            poll_ok: true,
+            data: AppUsageData::from_iter([(ProviderId::Cursor, usage(24.0, 31.0))]),
+        };
+        let cursor = ProviderSet::from_enabled([ProviderId::Cursor]);
+        assert!(startup_usage(cache, cursor, &settings(), 1_060).is_none());
     }
 
     #[test]

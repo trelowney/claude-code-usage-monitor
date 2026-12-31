@@ -278,9 +278,10 @@ pub(super) fn carry_accounts(fresh: &mut AppUsageData, previous: &AppUsageData) 
         if account.usage.is_some() {
             continue;
         }
-        // Only transient failures may keep a reading, and only for the same
-        // configured source and unchanged credentials file.
-        if !account.error.is_some_and(PollError::is_transient) {
+        // Only a rate limit may keep a reading, and only for the same
+        // configured source and unchanged credentials file. Every other
+        // failure must show as an error (fork only).
+        if !account.error.is_some_and(PollError::is_rate_limited) {
             continue;
         }
         if let Some(last) = previous
@@ -416,9 +417,10 @@ mod tests {
                 .is_none()
         );
         for (error, changed, keeps_reading) in [
-            (PollError::RequestFailed, false, true),
+            (PollError::HttpStatus(429), false, true),
+            (PollError::RequestFailed, false, false),
             (PollError::AuthRequired, false, false),
-            (PollError::RequestFailed, true, false),
+            (PollError::HttpStatus(429), true, false),
         ] {
             let mut failed = work.clone();
             failed.usage = None;
@@ -599,16 +601,18 @@ mod tests {
     }
 
     #[test]
-    fn stale_data_requires_the_same_profile_source_and_transient_error() {
+    fn stale_data_requires_the_same_profile_source_and_a_rate_limit() {
         let settings = settings();
         let previous =
             poll_accounts_with(ProviderSet::default(), &settings, |_, _| Ok(usage(42.0))).unwrap();
         for (error, change_source, change_path, expected) in [
-            (PollError::RequestFailed, false, false, true),
-            (PollError::RequestFailed, true, false, false),
-            (PollError::RequestFailed, false, true, false),
             (PollError::HttpStatus(429), false, false, true),
-            (PollError::HttpStatus(503), false, false, true),
+            (PollError::RequestFailed, false, false, false),
+            (PollError::NetworkError, false, false, false),
+            (PollError::UnexpectedResponse, false, false, false),
+            (PollError::HttpStatus(404), false, false, false),
+            (PollError::HttpStatus(500), false, false, false),
+            (PollError::HttpStatus(503), false, false, false),
             (PollError::HttpStatus(429), true, false, false),
             (PollError::HttpStatus(429), false, true, false),
             (PollError::HttpStatus(401), false, false, false),

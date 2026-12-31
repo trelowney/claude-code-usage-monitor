@@ -4,6 +4,16 @@ Notable changes to Claude Code Usage Monitor are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with
 changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
+## [2.27.1-trelowney.3] - 2026-12-31
+
+### Changed
+
+- Claude and Codex keep their last known usage only while the service rate-limits requests (HTTP 429). Any other failure, such as no connection, a server error or a rejected login, shows the error mark, both after a restart and while running.
+
+### Fixed
+
+- A rate limit from Codex is recognised as one instead of being reported as a general failure.
+
 ## [2.27.1-trelowney.2] - 2026-12-31
 
 ### Fixed

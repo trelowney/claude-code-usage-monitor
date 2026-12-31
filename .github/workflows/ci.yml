@@ -90,7 +90,7 @@ jobs:
       - name: Build labelled as an older version
         shell: bash
         run: |
-          sed -i 's/2\.27\.1-trelowney\.2/2.26.0-trelowney.1/' Cargo.toml Cargo.lock
+          sed -i 's/2\.27\.1-trelowney\.3/2.26.0-trelowney.1/' Cargo.toml Cargo.lock
           cargo build --release --locked
 
       - name: Run the real program

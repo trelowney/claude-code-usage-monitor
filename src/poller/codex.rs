@@ -144,8 +144,9 @@ fn fetch_codex_usage_at(
             return Err(PollError::AuthRequired);
         }
         Err(error) => {
+            let failure = codex_request_error(&error);
             diagnose::log_error("Codex usage endpoint request failed", error);
-            return Err(PollError::RequestFailed);
+            return Err(failure);
         }
     };
 
@@ -321,6 +322,15 @@ fn codex_credits(
 
 /// Returns no classification when the API omits the duration. The caller then
 /// preserves the legacy slot mapping: primary is session, secondary is weekly.
+/// Keep a rate limit recognisable: it is the one failure that leaves the last
+/// reading on screen.
+fn codex_request_error(error: &ureq::Error) -> PollError {
+    match error {
+        ureq::Error::StatusCode(429) => PollError::HttpStatus(429),
+        _ => PollError::RequestFailed,
+    }
+}
+
 fn window_is_monthly(window: &CodexRateLimitWindow) -> bool {
     window
         .limit_window_seconds
@@ -674,6 +684,15 @@ mod tests {
         assert!(data.session.resets_at.is_none());
         assert!(data.weekly.available);
         assert!(!data.session.available);
+    }
+
+    #[test]
+    fn only_a_rate_limit_is_reported_as_one() {
+        assert!(codex_request_error(&ureq::Error::StatusCode(429)).is_rate_limited());
+        for status in [404, 500, 503] {
+            assert!(!codex_request_error(&ureq::Error::StatusCode(status)).is_rate_limited());
+        }
+        assert!(!codex_request_error(&ureq::Error::ConnectionFailed).is_rate_limited());
     }
 
     #[test]

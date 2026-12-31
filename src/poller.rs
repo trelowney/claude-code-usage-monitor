@@ -36,6 +36,12 @@ impl PollError {
         ) && !self.is_auth()
     }
 
+    /// The service answered but refuses more requests for now. The login and
+    /// the last reading are still good, unlike after any other failure.
+    pub fn is_rate_limited(self) -> bool {
+        self == Self::HttpStatus(429)
+    }
+
     pub fn message(self, language: crate::localization::LanguageId) -> String {
         match self {
             Self::AuthRequired => language.text("Login rejected; sign in again").into(),
