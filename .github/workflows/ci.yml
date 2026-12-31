@@ -79,3 +79,29 @@ jobs:
           )
           $lines | ForEach-Object { Write-Output $_ }
           "### Build machine`n" + (($lines | ForEach-Object { "- $_" }) -join "`n") | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+  smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Build labelled as an older version
+        shell: bash
+        run: |
+          sed -i 's/2\.27\.1-trelowney\.1/2.26.0-trelowney.1/' Cargo.toml Cargo.lock
+          cargo build --release --locked
+
+      - name: Run the real program
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\.github\smoke.ps1 -Built target\release\claude-usage-monitor-trelowney.exe -Out smoke
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke
+          path: smoke
