@@ -17,6 +17,7 @@ pub enum ProviderId {
     Grok = 5,
     Copilot = 6,
     Mistral = 7,
+    OpenRouter = 8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +36,7 @@ pub struct ProviderDescriptor {
     pub default_enabled: bool,
 }
 
-pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; 8] = [
+pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; ProviderId::ALL.len()] = [
     ProviderDescriptor {
         id: ProviderId::Claude,
         key: "claude",
@@ -108,10 +109,32 @@ pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; 8] = [
         native_menu_command_id: 67,
         default_enabled: false,
     },
+    ProviderDescriptor {
+        id: ProviderId::OpenRouter,
+        key: "openrouter",
+        cache_key: "openrouter",
+        display_name: "OpenRouter",
+        settings_description: "Collect spending for the current OpenRouter key",
+        native_menu_command_id: 69,
+        default_enabled: false,
+    },
 ];
 
+// descriptor() indexes the table by the enum discriminant.
+const _: () = {
+    let mut i = 0;
+    while i < ProviderId::ALL.len() {
+        assert!(ProviderId::ALL[i] as usize == i, "provider ID out of order");
+        assert!(
+            PROVIDER_DESCRIPTORS[i].id as usize == i,
+            "provider descriptor out of order"
+        );
+        i += 1;
+    }
+};
+
 impl ProviderId {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
@@ -120,6 +143,7 @@ impl ProviderId {
         Self::Grok,
         Self::Copilot,
         Self::Mistral,
+        Self::OpenRouter,
     ];
 
     pub const fn descriptor(self) -> &'static ProviderDescriptor {
@@ -253,6 +277,7 @@ mod tests {
         assert!(providers.contains(ProviderId::Codex));
     }
 
+    // Duplicate keys or command IDs would resolve to the first provider.
     #[test]
     fn provider_keys_round_trip_through_the_registry() {
         for descriptor in PROVIDER_DESCRIPTORS {

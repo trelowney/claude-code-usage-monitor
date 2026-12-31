@@ -1004,7 +1004,40 @@ fn usage_summary_lines(
                 Some(name) => format!("{} ({name})", language.text(descriptor.display_name)),
                 None => language.text(descriptor.display_name).to_string(),
             };
-            if provider == ProviderId::Claude && !usage.session.available {
+            if let Some(spend) = usage.openrouter.as_deref() {
+                let mut parts = Vec::new();
+                for (period, amount) in [
+                    (strings.openrouter_today, spend.daily),
+                    (strings.openrouter_week, spend.weekly),
+                    (strings.openrouter_month, spend.monthly),
+                ] {
+                    if let Some(usd) = amount {
+                        parts.push(format!("{period} ${usd:.2}"));
+                    }
+                }
+                if usage.weekly.available {
+                    let (scope, period) =
+                        weekly_label.split_once(' ').unwrap_or((weekly_label, ""));
+                    let scope = match scope {
+                        "Key" => language.text("Key"),
+                        "Member" => language.text("Member"),
+                        "Workspace" => language.text("Workspace"),
+                        "Org" => language.text("Org"),
+                        _ => "USD",
+                    };
+                    let budget = format!("{scope} {period}");
+                    parts.push(format!(
+                        "{} {}",
+                        budget.trim_end(),
+                        window_text(&usage.weekly)
+                    ));
+                }
+                lines.push(format!("{label} {}", parts.join(" | ")));
+                continue;
+            }
+            if matches!(provider, ProviderId::Claude | ProviderId::Codex)
+                && !usage.session.available
+            {
                 lines.push(format!(
                     "{label} {weekly_label}: {}",
                     window_text(&usage.weekly)
@@ -2072,6 +2105,37 @@ fn sync_surface_windows_with(mut create_desktop: impl FnMut() -> HWND) {
     }
 }
 
+// A passive flyout overlapping its trigger must not take the pointer: that
+// sends the trigger WM_MOUSELEAVE, hiding the flyout and immediately reopening it.
+fn sync_mirror_input(hwnd: HWND, surface: &theme_engine::SceneObject) {
+    let placement = &surface.placement;
+    let pass_through = placement.nest.resolve(placement.reference.region) == SurfaceNest::Floating
+        && surface.tooltip.is_none()
+        && std::iter::once(surface)
+            .chain(&surface.children)
+            .all(|layer| {
+                layer
+                    .mouse_events
+                    .as_ref()
+                    .is_none_or(theme_engine::MouseEvents::is_empty)
+            });
+
+    // SAFETY: the UI thread owns this layered mirror. Both calls use only the
+    // integer extended-style slot, with no pointers or borrowed window data.
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let flag = WS_EX_TRANSPARENT.0 as i32;
+        let updated = if pass_through {
+            style | flag
+        } else {
+            style & !flag
+        };
+        if updated != style {
+            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, updated);
+        }
+    }
+}
+
 unsafe fn create_desktop_surface_window() -> HWND {
     let Some(desktop) = native_interop::find_desktop_host() else {
         return HWND::default();
@@ -2694,6 +2758,9 @@ fn render_layered() {
         );
         positioned.placement.offset_x = placement.offset_x;
         positioned.placement.offset_y = placement.offset_y;
+        if surface_index != 0 && !desktop_nested {
+            sync_mirror_input(target_hwnd, surface);
+        }
         let hosted = position_custom_theme(target_hwnd, &positioned, scale);
         if !hosted {
             continue;
@@ -3947,15 +4014,23 @@ mod tray_usage_summary_tests {
     }
 
     #[test]
-    fn claude_summaries_omit_an_absent_five_hour_window() {
+    fn summaries_omit_an_absent_five_hour_window() {
         let mut reading = usage(0.0, 26.0, None);
         reading.session = UsageSection::default();
-        let data = [(ProviderId::Claude, reading)].into_iter().collect();
-        let providers = ProviderSet::from_enabled([ProviderId::Claude]);
+        let data = [
+            (ProviderId::Claude, reading.clone()),
+            (ProviderId::Codex, reading),
+        ]
+        .into_iter()
+        .collect();
+        let providers = ProviderSet::from_enabled([ProviderId::Claude, ProviderId::Codex]);
         for (countdown, expected) in [(false, "26"), (true, "74")] {
             assert_eq!(
                 tray_usage_summary_lines(&data, providers, LanguageId::English, countdown),
-                [format!("Claude Code 7d: {expected}%")]
+                [
+                    format!("Claude Code 7d: {expected}%"),
+                    format!("Codex 7d: {expected}%"),
+                ]
             );
             assert_eq!(
                 usage_summary_lines(
@@ -3967,7 +4042,39 @@ mod tray_usage_summary_tests {
                     true,
                     Some(UNIX_EPOCH),
                 ),
-                [format!("Claude Code 7d: {expected}.0%")]
+                [
+                    format!("Claude Code 7d: {expected}.0%"),
+                    format!("Codex 7d: {expected}.0%"),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn openrouter_shows_spending_without_an_invented_percentage() {
+        let data = [(
+            ProviderId::OpenRouter,
+            crate::models::UsageData {
+                openrouter: Some(Box::new(crate::models::OpenRouterSpend {
+                    daily: Some(0.0),
+                    weekly: Some(1.25),
+                    monthly: Some(8.5),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            },
+        )]
+        .into_iter()
+        .collect();
+        for countdown in [true, false] {
+            assert_eq!(
+                tray_usage_summary_lines(
+                    &data,
+                    ProviderSet::from_enabled([ProviderId::OpenRouter]),
+                    LanguageId::English,
+                    countdown
+                ),
+                ["OpenRouter Today $0.00 | Week $1.25 | Month $8.50"]
             );
         }
     }

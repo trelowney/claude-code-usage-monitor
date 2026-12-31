@@ -4,6 +4,33 @@ Notable changes to Claude Code Usage Monitor are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with
 changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
+## [2.27.1-trelowney.1] - 2026-12-31
+
+Ports upstream 2.27.1 and the changes on upstream's `main` up to 2026-12-18.
+Left out on purpose: moving hover flyouts to another monitor along with the
+widget (this fork's drag stays on the primary taskbar), the Classic Vertical
+theme, tray icons, and upstream's policy and snapshot tests.
+
+### Added
+
+- OpenRouter: daily, weekly and monthly spending for the key in `OPENROUTER_API_KEY`, plus the budget and its reset when OpenRouter reports one. Its Classic bar turns red from 80% like every other provider's.
+- OpenCode Go can use the OpenCode Console CLI sign-in, without copying a browser cookie. Existing cookie settings still take priority. A bare `st_` session value is now sent under the right cookie name.
+- Custom themes can show OpenCode Go's seven-day limit separately from the monthly one.
+- Grok shows prepaid credits once the included pool runs out and the balance starts falling.
+
+### Changed
+
+- Update `windows` to 0.101, egui to 0.38, and `zip`, `ureq`, `httpdate` and `lucide-icons` to their current releases.
+
+### Fixed
+
+- The right-click menu no longer closes by itself while you browse its submenus.
+- Find the Claude desktop sign-in in newer `anthropicpbc.claude_<id>` folders.
+- Find the Cursor sign-in on Cursor builds that encrypt their stored login.
+- Hide the 5-hour row and tooltip entry when Codex reports only a weekly limit.
+- Stacked Rows' flyouts no longer flicker when they open under the pointer.
+- Update `serde_json` to 1.0.157 for three JSON parsing advisories.
+
 ## [2.27.0-trelowney.1] - 2026-12-08
 
 Ports selected upstream changes from 2.23.1 to 2.27.0. Left out on purpose:
