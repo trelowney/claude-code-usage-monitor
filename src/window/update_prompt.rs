@@ -4,7 +4,7 @@ use super::*;
 use windows::core::HRESULT;
 use windows::Win32::UI::Controls::{
     TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON,
-    TASKDIALOG_FLAGS, TASKDIALOG_NOTIFICATIONS, TDF_ALLOW_DIALOG_CANCELLATION, TDN_CREATED,
+    TASKDIALOG_FLAGS, TDF_ALLOW_DIALOG_CANCELLATION, TDN_CREATED,
     TD_INFORMATION_ICON,
 };
 
@@ -144,12 +144,12 @@ fn choice_for_button(button: i32) -> UpdateChoice {
 /// behind whatever the user is working in.
 unsafe extern "system" fn bring_to_front(
     hwnd: HWND,
-    msg: TASKDIALOG_NOTIFICATIONS,
+    msg: u32,
     _wparam: WPARAM,
     _lparam: LPARAM,
     _data: isize,
 ) -> HRESULT {
-    if msg == TDN_CREATED {
+    if msg == TDN_CREATED.0 as u32 {
         let _ = SetWindowPos(
             hwnd,
             Some(HWND_TOPMOST),
