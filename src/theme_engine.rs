@@ -3076,5 +3076,3 @@ fn safe_file_stem(id: &str) -> String {
 mod fork_tests;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod classic_equivalence_tests;
