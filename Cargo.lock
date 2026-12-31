@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "claude-usage-monitor-trelowney"
-version = "2.27.1-trelowney.3"
+version = "2.27.1-trelowney.4"
 dependencies = [
  "eframe",
  "egui-directx11",

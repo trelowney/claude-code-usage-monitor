@@ -20,7 +20,7 @@
         "offset_x": 110,
         "offset_y": 0
       },
-      "width": "42 + providers.count * (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 62) + max(0, providers.count - 1) * 3 + (providers.opencode.enabled + providers.cursor.enabled) * 28 + providers.claude.enabled * claude.model.fable.available * if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), 28 + 28 * (providers.count > 1), 93)",
+      "width": "42 + providers.count * (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 62) + max(0, providers.count - 1) * 3 + (providers.opencode.enabled + providers.cursor.enabled) * 28 + providers.claude.enabled * claude.model.fable.available * if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), 28 + 28 * (providers.count > 1), 93) + 28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)",
       "height": "46",
       "mouse_events": {
         "right_click": "show_context_menu(\"classic-v1\")"
@@ -83,7 +83,7 @@
         {
           "id": "weekly-label",
           "name": "7-day label",
-          "render": "(!providers.opencode.enabled && !((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available) && providers.count == 1) && !(providers.openrouter.enabled && providers.count == 1)) && !(providers.codex.enabled && codex.weekly.label == \"30d\")",
+          "render": "(!providers.opencode.enabled && !((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available) && providers.count == 1) && !(providers.openrouter.enabled && providers.count == 1)) && !((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count == 1)",
           "x": "13",
           "y": "28 - 12 * (providers.count == 1 && ((providers.claude.enabled && claude.weekly.available && !claude.session.available) || (providers.codex.enabled && codex.available && !codex.five_hour.available)))",
           "width": "18",
@@ -337,7 +337,7 @@
         {
           "id": "opencode-long-label",
           "name": "OpenCode 7-day or 30-day label",
-          "render": "providers.opencode.enabled || ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)",
+          "render": "providers.opencode.enabled",
           "x": "8",
           "y": "28",
           "width": "30",
@@ -537,8 +537,32 @@
           "name": "Codex provider",
           "render": "providers.codex.enabled",
           "parent": "provider-row",
-          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 62",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 62 + 28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)",
           "height": "46"
+        },
+        {
+          "id": "codex-monthly-own-label",
+          "name": "Codex 30-day label beside its bar",
+          "render": "((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)",
+          "x": "0",
+          "y": "28",
+          "width": "26",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{codex.weekly.label}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#888888FF",
+              "light_color": "#404040FF"
+            }
+          },
+          "parent": "codex-provider"
         },
         {
           "id": "codex-session-segments",
@@ -564,7 +588,8 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          }
+          },
+          "x": "28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)"
         },
         {
           "id": "codex-session-segments-high",
@@ -590,14 +615,15 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          }
+          },
+          "x": "28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)"
         },
         {
           "id": "codex-session-value",
           "name": "Codex 5-hour value",
           "render": "!codex.available || codex.five_hour.available",
           "parent": "codex-provider",
-          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)",
           "y": "5",
           "width": "62",
           "height": "13",
@@ -640,7 +666,8 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          }
+          },
+          "x": "28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)"
         },
         {
           "id": "codex-weekly-segments-high",
@@ -666,14 +693,15 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          }
+          },
+          "x": "28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)"
         },
         {
           "id": "codex-weekly-value",
           "name": "Codex 7-day value",
           "render": "!codex.credits.available",
           "parent": "codex-provider",
-          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)",
           "y": "28 - 12 * (providers.count == 1 && codex.available && !codex.five_hour.available)",
           "width": "62",
           "height": "13",
@@ -1114,7 +1142,8 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          }
+          },
+          "x": "28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)"
         },
         {
           "id": "codex-credits-segments-high",
@@ -1141,14 +1170,15 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          }
+          },
+          "x": "28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)"
         },
         {
           "id": "codex-credits-value",
           "name": "codex credit balance",
           "render": "codex.credits.available",
           "parent": "codex-provider",
-          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 28 * ((providers.codex.enabled && codex.weekly.label == \"30d\") && providers.count > 1)",
           "y": "28 - 12 * (providers.count == 1 && codex.available && !codex.five_hour.available)",
           "width": "62",
           "height": "13",

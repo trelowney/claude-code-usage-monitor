@@ -4,6 +4,12 @@ Notable changes to Claude Code Usage Monitor are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with
 changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
+## [2.27.1-trelowney.4] - 2026-12-31
+
+### Changed
+
+- Classic: when a free Codex plan is shown next to another provider, "30d" stands beside Codex's own bar and the row keeps its "7d" label, instead of a shared "7/30d" that read as if it were Claude's.
+
 ## [2.27.1-trelowney.3] - 2026-12-31
 
 ### Changed

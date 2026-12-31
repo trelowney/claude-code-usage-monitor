@@ -31,7 +31,7 @@ fn classic_names_a_monthly_codex_window_correctly() {
         (
             &[ProviderId::Claude, ProviderId::Codex],
             Some("30d"),
-            "opencode-long-label",
+            "weekly-label",
         ),
     ];
     for (providers, label, expected) in cases {
@@ -63,6 +63,24 @@ fn classic_names_a_monthly_codex_window_correctly() {
             })
             .collect();
         assert_eq!(shown, [expected], "{providers:?} {label:?}");
+        // Beside another provider Codex names its own bar, which makes room.
+        let place = |id: &str| {
+            objects
+                .iter()
+                .find(|object| object.source.id == id)
+                .map(|object| (object.x, object.y, object.width))
+        };
+        let own = place("codex-monthly-own-label");
+        assert_eq!(own.is_some(), providers.len() > 1 && label.is_some());
+        let bar = place("codex-weekly-segments").unwrap();
+        let value = place("codex-weekly-value").unwrap();
+        if let Some(own) = own {
+            assert_eq!(own.1, bar.1);
+            assert!(own.0 + own.2 <= bar.0, "the label overlaps the bar");
+            let claude = place("claude-weekly-value").unwrap();
+            assert!(claude.0 + claude.2 <= own.0, "the label overlaps Claude");
+        }
+        assert!(value.0 + value.2 <= f64::from(width), "the widget cuts Codex off");
         let y = |id: &str| objects.iter().find(|o| o.source.id == id).unwrap().y;
         assert_eq!(y(expected), y("codex-weekly-segments"), "{providers:?} {label:?}");
         let context = DataContext::from_usage_with_runtime(Some(&data), &canvas, runtime);
